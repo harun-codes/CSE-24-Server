@@ -1,0 +1,37 @@
+{
+  "name": "studymate-server",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --import tsx --watch src/index.ts",
+    "build": "tsc",
+    "start": "node --env-file-if-exists=.env dist/index.js",
+    "test": "node --import tsx --test src/app.test.ts",
+    "db:setup": "node --env-file-if-exists=.env --import tsx src/setup-db.ts",
+    "seed:admin": "node --env-file-if-exists=.env --import tsx src/seed-admin.ts",
+    "test:permissions": "node --import tsx --test tests/permissions.test.mjs"
+  },
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "@better-auth/mongo-adapter": "1.7.32",
+    "better-auth": "1.7.32",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "mongodb": "^7.10.1",
+    "pdf-lib": "^1.17.1",
+    "sharp": "^0.35.6",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "mongodb-memory-server-core": "10.2.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  },
+  "private": true,
+  "engines": {
+    "node": "^22.23.3 || >=24"
+  }
+}
