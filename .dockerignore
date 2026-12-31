@@ -1,0 +1,52 @@
+# Dependencies
+node_modules
+**/node_modules
+
+# Build output
+dist
+build
+coverage
+
+# Environment and credentials
+.env
+.env.*
+**/.env
+**/.env.*
+*.pem
+*.key
+credentials.json
+token.json
+service-account*.json
+
+# Git
+.git
+.gitignore
+.github
+
+# Development files
+.vscode
+.idea
+*.log
+*.tsbuildinfo
+
+# Local scripts
+connect-drive.mjs
+migrate31.mjs
+
+# Tests
+tests
+
+# Temporary files
+tmp
+temp
+uploads
+backups
+
+# Archives
+*.zip
+*.rar
+*.7z
+
+# Operating system
+.DS_Store
+Thumbs.db
