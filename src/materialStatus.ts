@@ -321,7 +321,7 @@ export function materialStatus(
 
         {
           $set: {
-            status,
+            status, digestAt: publish ? new Date() : null,
 
             updatedAt:
               new Date(),

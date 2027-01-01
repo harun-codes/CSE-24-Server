@@ -4,6 +4,7 @@ import express, {
 } from "express";
 
 import cors from "cors";
+import { jobs } from "./jobs.js";
 import type { Db } from "mongodb";
 
 export function createApp(
@@ -88,6 +89,7 @@ export function createApp(
     })
   );
 
+  if (db) app.post("/api/internal/study", jobs(db));
   if (handler) {
     app.use(handler);
   }

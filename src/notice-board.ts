@@ -29,6 +29,7 @@ export function noticeBoard(db: Db, admin: boolean) {
   const access = db.collection("noticeAccess");
 
   const users = db.collection("users");
+  const { options, visible } = noticeScope(db);
 
   let index: Promise<string> | undefined;
 
@@ -103,146 +104,7 @@ export function noticeBoard(db: Db, admin: boolean) {
   // LOAD ACTIVE SEMESTERS AND COURSES
   // ========================================
 
-  async function options() {
-    const terms = await db
-      .collection("academicSemesters")
 
-      .find(
-        {
-          status: "active",
-        },
-
-        {
-          projection: {
-            batch: 1,
-            level: 1,
-            semester: 1,
-          },
-        },
-      )
-
-      .toArray();
-
-    const courses = await db
-      .collection("academicCourses")
-
-      .find(
-        {
-          status: "published",
-
-          semesterId: {
-            $in: terms.map((term) => term._id),
-          },
-        },
-
-        {
-          projection: {
-            code: 1,
-            semesterId: 1,
-          },
-        },
-      )
-
-      .sort({
-        code: 1,
-      })
-
-      .toArray();
-
-    return terms
-      .filter((term) => term.batch)
-
-      .map((term) => ({
-        batch: String(term.batch),
-
-        courses: courses
-          .filter(
-            (course) =>
-              String(course.semesterId) === String(term._id) && course.code,
-          )
-
-          .map((course) => ({
-            id: "course:" + String(course._id),
-
-            label: course.code + " · " + term.level + "-" + term.semester,
-          })),
-      }));
-  }
-
-  // ========================================
-  // STUDENT ALLOWED AUDIENCES
-  // ========================================
-
-  async function allowed(id: ObjectId) {
-    const membership = await access.findOne({
-      _id: id,
-    });
-
-    const ids = ["all"];
-
-    if (!membership) {
-      return ids;
-    }
-
-    const terms = await options();
-
-    for (const term of terms) {
-      if (term.batch !== membership.batch) {
-        continue;
-      }
-
-      ids.push("batch:" + term.batch);
-
-      for (const course of term.courses) {
-        if (
-          Array.isArray(membership.courses) &&
-          membership.courses.includes(course.id)
-        ) {
-          ids.push(course.id);
-        }
-      }
-    }
-
-    return ids;
-  }
-
-  // ========================================
-  // STUDENT NOTICE VISIBILITY
-  // ========================================
-
-  async function visible(id: ObjectId) {
-    const ids = await allowed(id);
-
-    const now = new Date();
-
-    return {
-      deletedAt: null,
-
-      status: "released",
-
-      audience: {
-        $in: ids,
-      },
-
-      publishAt: {
-        $lte: now,
-      },
-
-      $or: [
-        {
-          expiresAt: null,
-        },
-
-        {
-          expiresAt: {
-            $gt: now,
-          },
-        },
-      ],
-    };
-  }
-
-  // ======================================================
 // STUDENT EXAM NOTICES
 // BATCH 13 — PHASE 2
 // ======================================================
@@ -685,7 +547,7 @@ if (!admin) {
 
               status: "released",
 
-              publishAt: new Date(start),
+              publishAt: new Date(start), pushPending: start > +now,
 
               expiresAt: end === null ? null : new Date(end),
             };
@@ -789,7 +651,7 @@ if (!admin) {
 
             change.publishAt instanceof Date &&
 
-            +change.publishAt <= Date.now()
+            +change.publishAt <= +now
           ) {
             void broadcast(
               db,
@@ -1181,4 +1043,149 @@ if (!admin) {
   );
 
   return r;
+}
+
+export function noticeScope(db: Db) { const access = db.collection("noticeAccess");
+  async function options() {
+    const terms = await db
+      .collection("academicSemesters")
+
+      .find(
+        {
+          status: "active",
+        },
+
+        {
+          projection: {
+            batch: 1,
+            level: 1,
+            semester: 1,
+          },
+        },
+      )
+
+      .toArray();
+
+    const courses = await db
+      .collection("academicCourses")
+
+      .find(
+        {
+          status: "published",
+
+          semesterId: {
+            $in: terms.map((term) => term._id),
+          },
+        },
+
+        {
+          projection: {
+            code: 1,
+            semesterId: 1,
+          },
+        },
+      )
+
+      .sort({
+        code: 1,
+      })
+
+      .toArray();
+
+    return terms
+      .filter((term) => term.batch)
+
+      .map((term) => ({
+        batch: String(term.batch),
+
+        courses: courses
+          .filter(
+            (course) =>
+              String(course.semesterId) === String(term._id) && course.code,
+          )
+
+          .map((course) => ({
+            id: "course:" + String(course._id),
+
+            label: course.code + " · " + term.level + "-" + term.semester,
+          })),
+      }));
+  }
+
+  // ========================================
+  // STUDENT ALLOWED AUDIENCES
+  // ========================================
+
+  async function allowed(id: ObjectId) {
+    const membership = await access.findOne({
+      _id: id,
+    });
+
+    const ids = ["all"];
+
+    if (!membership) {
+      return ids;
+    }
+
+    const terms = await options();
+
+    for (const term of terms) {
+      if (term.batch !== membership.batch) {
+        continue;
+      }
+
+      ids.push("batch:" + term.batch);
+
+      for (const course of term.courses) {
+        if (
+          Array.isArray(membership.courses) &&
+          membership.courses.includes(course.id)
+        ) {
+          ids.push(course.id);
+        }
+      }
+    }
+
+    return ids;
+  }
+
+  // ========================================
+  // STUDENT NOTICE VISIBILITY
+  // ========================================
+
+  async function visible(id: ObjectId) {
+    const ids = await allowed(id);
+
+    const now = new Date();
+
+    return {
+      deletedAt: null,
+
+      status: "released",
+
+      audience: {
+        $in: ids,
+      },
+
+      publishAt: {
+        $lte: now,
+      },
+
+      $or: [
+        {
+          expiresAt: null,
+        },
+
+        {
+          expiresAt: {
+            $gt: now,
+          },
+        },
+      ],
+    };
+  }
+
+  // ======================================================
+
+return { visible, options }
 }

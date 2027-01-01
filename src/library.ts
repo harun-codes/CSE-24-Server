@@ -136,182 +136,7 @@ r.get(
   // Verify Published Materials
   // ========================================
 
-  async function visible(ids: ObjectId[]) {
-    if (!ids.length) return [];
-
-    const q = {
-      _id: { $in: ids },
-      status: "published",
-      deletedAt: null,
-    };
-
-    const fields = {
-      title: 1,
-
-      tags: 1,
-
-      courseId: 1,
-
-      folderId: 1,
-
-      sha256: 1,
-
-      source: 1,
-
-      bytes: 1,
-
-      materialId: 1,
-    };
-
-    const [direct, links] = await Promise.all([
-      files.find(q, { projection: fields }).toArray(),
-
-      db
-        .collection("studyMaterialRefs")
-        .find(q, { projection: fields })
-        .toArray(),
-    ]);
-
-   // ==========================================
-// COMBINE DIRECT AND LINKED MATERIALS
-// ==========================================
-
-const entries = [
-  ...direct,
-  ...links,
-];
-
-// Efficient linked-material lookup
-
-const linkedEntries = new Set(
-  links
-);
-
-    const [sources, terms] = await Promise.all([
-      files
-        .find(
-          {
-            _id: {
-              $in: links
-                .map((x) => x.materialId)
-                .filter((x) => x instanceof ObjectId),
-            },
-
-            status: {
-              $in: ["draft", "published"],
-            },
-
-            deletedAt: null,
-          },
-
-          { projection: fields },
-        )
-        .toArray(),
-
-      db.collection("academicSemesters").distinct("_id", {
-        batch: "CSE 24",
-
-        status: {
-          $in: ["active", "archived"],
-        },
-      }),
-    ]);
-
-    const courses = await db
-      .collection("academicCourses")
-      .find(
-        {
-          _id: {
-            $in: entries
-              .map((x) => x.courseId)
-              .filter((x) => x instanceof ObjectId),
-          },
-
-          semesterId: {
-            $in: terms,
-          },
-
-          status: "published",
-        },
-
-        {
-          projection: {
-            folders: 1,
-            code: 1,
-          },
-        },
-      )
-      .toArray();
-
-    const byCourse = new Map(courses.map((c) => [String(c._id), c]));
-
-    const byId = new Map(sources.map((f) => [String(f._id), f]));
-
-    return entries.flatMap((e) => {
-      if (
-        !(e.courseId instanceof ObjectId) ||
-        typeof e.folderId !== "string" ||
-        !/^[a-f0-9]{24}$/.test(e.folderId) ||
-        typeof e.title !== "string" ||
-        !e.title.trim()
-      ) {
-        return [];
-      }
-
-      const course = byCourse.get(String(e.courseId));
-
-      const folder = course?.folders?.find(
-        (x: { id: string; archived: boolean }) =>
-          x.id === e.folderId && x.archived === false,
-      );
-
-      if (!folder) return [];
-const linked =
-  linkedEntries.has(e);
-
-      const file = linked ? byId.get(String(e.materialId)) : e;
-
-      const src = file?.source;
-
-      if (
-        !file ||
-        src?.kind !== "file" ||
-        typeof src.key !== "string" ||
-        !/^[\w-]+$/.test(src.key) ||
-        !Number.isSafeInteger(src.bytes) ||
-        src.bytes < 1
-      ) {
-        return [];
-      }
-
-      if (
-        linked &&
-        (!(e.materialId instanceof ObjectId) ||
-          typeof e.sha256 !== "string" ||
-          !/^[a-f0-9]{64}$/.test(e.sha256) ||
-          e.sha256 !== file.sha256 ||
-          e.bytes !== src.bytes)
-      ) {
-        return [];
-      }
-
-      return [
-        {
-          _id: String(e._id),
-
-          title: e.title,
-          tags: readTags(e.tags),
-          bytes: src.bytes,
-
-          path: "/study/materials/" + e.courseId + "/" + e.folderId,
-
-          location: course?.code + " / " + folder.name,
-        },
-      ];
-    });
-  }
-
- // ==========================================
+  const visible = pdfScope(db);
 // STUDENT READING AUTHORIZATION
 // ==========================================
 
@@ -1350,4 +1175,185 @@ r.use(
 );
 
 return r;
+}
+
+export function pdfScope(db: import("mongodb").Db) { const files = db.collection("studyMaterials");
+  async function visible(ids: ObjectId[]) {
+    if (!ids.length) return [];
+
+    const q = {
+      _id: { $in: ids },
+      status: "published",
+      deletedAt: null,
+    };
+
+    const fields = {
+      title: 1,
+
+      tags: 1,
+
+      courseId: 1,
+
+      folderId: 1,
+
+      sha256: 1,
+
+      source: 1,
+
+      bytes: 1,
+
+      materialId: 1,
+    };
+
+    const [direct, links] = await Promise.all([
+      files.find(q, { projection: fields }).toArray(),
+
+      db
+        .collection("studyMaterialRefs")
+        .find(q, { projection: fields })
+        .toArray(),
+    ]);
+
+   // ==========================================
+// COMBINE DIRECT AND LINKED MATERIALS
+// ==========================================
+
+const entries = [
+  ...direct,
+  ...links,
+];
+
+// Efficient linked-material lookup
+
+const linkedEntries = new Set(
+  links
+);
+
+    const [sources, terms] = await Promise.all([
+      files
+        .find(
+          {
+            _id: {
+              $in: links
+                .map((x) => x.materialId)
+                .filter((x) => x instanceof ObjectId),
+            },
+
+            status: {
+              $in: ["draft", "published"],
+            },
+
+            deletedAt: null,
+          },
+
+          { projection: fields },
+        )
+        .toArray(),
+
+      db.collection("academicSemesters").distinct("_id", {
+        batch: "CSE 24",
+
+        status: {
+          $in: ["active", "archived"],
+        },
+      }),
+    ]);
+
+    const courses = await db
+      .collection("academicCourses")
+      .find(
+        {
+          _id: {
+            $in: entries
+              .map((x) => x.courseId)
+              .filter((x) => x instanceof ObjectId),
+          },
+
+          semesterId: {
+            $in: terms,
+          },
+
+          status: "published",
+        },
+
+        {
+          projection: {
+            folders: 1,
+            code: 1,
+          },
+        },
+      )
+      .toArray();
+
+    const byCourse = new Map(courses.map((c) => [String(c._id), c]));
+
+    const byId = new Map(sources.map((f) => [String(f._id), f]));
+
+    return entries.flatMap((e) => {
+      if (
+        !(e.courseId instanceof ObjectId) ||
+        typeof e.folderId !== "string" ||
+        !/^[a-f0-9]{24}$/.test(e.folderId) ||
+        typeof e.title !== "string" ||
+        !e.title.trim()
+      ) {
+        return [];
+      }
+
+      const course = byCourse.get(String(e.courseId));
+
+      const folder = course?.folders?.find(
+        (x: { id: string; archived: boolean }) =>
+          x.id === e.folderId && x.archived === false,
+      );
+
+      if (!folder) return [];
+const linked =
+  linkedEntries.has(e);
+
+      const file = linked ? byId.get(String(e.materialId)) : e;
+
+      const src = file?.source;
+
+      if (
+        !file ||
+        src?.kind !== "file" ||
+        typeof src.key !== "string" ||
+        !/^[\w-]+$/.test(src.key) ||
+        !Number.isSafeInteger(src.bytes) ||
+        src.bytes < 1
+      ) {
+        return [];
+      }
+
+      if (
+        linked &&
+        (!(e.materialId instanceof ObjectId) ||
+          typeof e.sha256 !== "string" ||
+          !/^[a-f0-9]{64}$/.test(e.sha256) ||
+          e.sha256 !== file.sha256 ||
+          e.bytes !== src.bytes)
+      ) {
+        return [];
+      }
+
+      return [
+        {
+          _id: String(e._id),
+
+          title: e.title,
+          tags: readTags(e.tags),
+          bytes: src.bytes,
+
+          path: "/study/materials/" + e.courseId + "/" + e.folderId,
+
+          location: course?.code + " / " + folder.name,
+        },
+      ];
+    });
+  }
+
+ // ==========================================
+
+return visible
 }
