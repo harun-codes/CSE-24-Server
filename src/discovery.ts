@@ -178,10 +178,13 @@ export function discovery(
 
   async function catalog(
     q: string,
-    only?: Map<string, number>,
-    student?: ObjectId,
+    only: Map<string, number> | undefined,
+    owner: ObjectId,
+    tutor?: {kind:string; query:string},
   ) {
     const rows: Row[] = [];
+    const wanted = tutor?.kind ?? "all";
+    const wants = (kind:Kind) => wanted === "all" || wanted === kind;
 
     // ======================================
     // SEARCH MATCHING
@@ -198,19 +201,8 @@ export function discovery(
         return;
       }
 
-      const searchable = norm(
-        [
-          row.title,
-          row.subtitle,
-          extra,
-        ].join(" "),
-      );
-
-      if (
-        !q ||
-        searchable.includes(q)
-      ) {
-        if(student) row.searchText=extra;
+      if (!q || norm([row.title,row.subtitle,extra].join(" ")).includes(q)) {
+        if (tutor?.query) row.searchText = extra;
         rows.push(row);
       }
     }
@@ -244,7 +236,7 @@ export function discovery(
     // 1. COURSES
     // ======================================
 
-    if (!only) {
+    if (!only && (wants("course") || tutor?.query)) {
       const terms = await db
         .collection(
           "academicSemesters",
@@ -310,7 +302,7 @@ export function discovery(
       "question",
     );
 
-    if (!only || papers.length) {
+    if (wants("question") && (!only || papers.length)) {
       const cursor =
         folders.aggregate([
           {
@@ -383,7 +375,7 @@ export function discovery(
       (id) => new ObjectId(id),
     );
 
-    if (!only) {
+    if (!only && wants("material")) {
       for (const name of [
         "studyMaterials",
         "studyMaterialRefs",
@@ -435,7 +427,7 @@ export function discovery(
             file.location,
 
           path: file.path,
-        },student ? file.tags?.join(" ") : "");
+        },tutor ? file.tags?.join(" ") : "");
       }
     }
 
@@ -451,13 +443,16 @@ export function discovery(
       "exam",
     );
 
-    if (!only || news.length) {
-      const now = new Date();
-
-      const cursor =
-        notices.find(
+    if (["all","assignment","exam","notice"].includes(wanted) && (!only || news.length)) {
+      const audience = await noticeScope(db).visible(owner);
+      const category = wanted === "assignment" ? {category:"Assignment"}
+        : wanted === "exam" ? {category:"Exam"}
+        : wanted === "notice" ? {category:{$nin:["Exam","Assignment"]}} : {};
+      const cursor = notices.find(
           {
-            ...(student ? await noticeScope(db).visible(student) : {}),
+            ...audience,
+            ...category,
+            ...(tutor ? {"exam.cancelled":{$ne:true}} : {}),
             ...(only
               ? {
                   _id: {
@@ -471,30 +466,11 @@ export function discovery(
                 }
               : {}),
 
-            status: "released",
-
-            deletedAt: null,
-
-            publishAt: {
-              $lte: now,
-            },
-
-            $or: [
-              {
-                expiresAt: null,
-              },
-
-              {
-                expiresAt: {
-                  $gt: now,
-                },
-              },
-            ],
           },
           {
             projection: {
               title: 1,
-              body: 1,
+              ...((q || tutor?.query) ? {body:1} : {}),
               category: 1,
               version: 1,
               "exam.courseLabel": 1,
@@ -506,7 +482,7 @@ export function discovery(
       for await (
         const notice of cursor
       ) {
-        if(student && notice.exam?.cancelled) continue;
+
         const kind =
           notice.category ===
           "Assignment"
@@ -529,7 +505,7 @@ export function discovery(
 
             version:
               notice.version,
-            ...(student ? {at:Number(kind==="assignment"?notice.assignmentDueAt:kind==="exam"?notice.exam?.start:notice.publishAt)||undefined}:{}),
+            ...(tutor ? {at:Number(kind==="assignment"?notice.assignmentDueAt:kind==="exam"?notice.exam?.start:notice.publishAt)||undefined}:{}),
 
             subtitle:
               notice.exam
@@ -549,45 +525,24 @@ export function discovery(
   // LOAD PERSONAL BOOKMARKS
   // ========================================
 
-  attachTutor(r,db,uid=>catalog("",undefined,uid));
+  attachTutor(r, db, (uid,plan)=>catalog("",undefined,uid,plan));
   async function saved(
     owner: ObjectId,
   ) {
     const map =
       new Map<string, number>();
 
-    // General bookmarks
-
-    for await (
-      const item of marks.find({
-        owner,
-      })
-    ) {
-      map.set(
-        item.kind +
-          ":" +
-          item.id,
-
-        Number(item.savedAt) || 0,
-      );
-    }
-
-    // Existing PDF bookmarks
-
-    for await (
-      const item of reading.find({
-        owner,
-        saved: true,
-      })
-    ) {
-      map.set(
-        "material:" +
-          item.material,
-
-        Number(item.savedAt) || 0,
-      );
-    }
-
+    // Project only the bookmark identifiers and save times. Keep both cursors bounded.
+    await Promise.all([
+      (async () => {
+        for await (const item of marks.find({owner},{projection:{kind:1,id:1,savedAt:1,_id:0}}))
+          map.set(item.kind + ":" + item.id, Number(item.savedAt)||0);
+      })(),
+      (async () => {
+        for await (const item of reading.find({owner,saved:true},{projection:{material:1,savedAt:1,_id:0}}))
+          map.set("material:" + item.material, Number(item.savedAt)||0);
+      })()
+    ]);
     return map;
   }
 
@@ -672,6 +627,7 @@ r.get(
             list
               ? map
               : undefined,
+            res.locals.user._id,
           );
 
         // ==================================
@@ -802,6 +758,7 @@ r.get(
             await catalog(
               "",
               target,
+              owner,
             );
 
           if (!available.length) {

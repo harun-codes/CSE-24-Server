@@ -51,6 +51,7 @@ export function filterRows(rows: Item[], p: Plan, now = Date.now()) {
   return rows
     .filter((r) => {
       if (p.kind !== "all" && p.kind !== r.kind) return false;
+      if (!words.length && p.when==="any") return true;
       let hay = norm([r.title, r.subtitle, r.searchText].join(" "));
       if (words.length)
         for (const [code, name] of courses)
@@ -129,7 +130,7 @@ async function interpret(
 export function attachTutor(
   router: Router,
   db: Db,
-  catalog: (uid: ObjectId) => Promise<Item[]>,
+  catalog: (uid: ObjectId, plan: Plan) => Promise<Item[]>,
 ) {
   const active = new Set<string>();
   router.get("/tutor", async (_, res) => {
@@ -156,6 +157,7 @@ export function attachTutor(
     if (active.has(uid) || active.size >= 8)
       return void res.json({ error: "Busy. Retry shortly." });
     active.add(uid);
+    let spent: number | undefined;
     try {
       let p: Plan;
       if (message !== undefined) {
@@ -174,7 +176,9 @@ export function attachTutor(
         if (slot.error)
           return void res.json({ error: slot.error, left: slot.remaining });
         try {
-          p = await interpret(message, previous ?? null, key);
+          spent = slot.remaining;
+          const filters = previous ? {kind:previous.kind,lang:previous.lang,query:previous.query,when:previous.when} : null;
+          p = await interpret(message, filters, key);
         } catch {
           return void res.json({
             error:
@@ -191,7 +195,7 @@ export function attachTutor(
           lang: plan.lang,
         };
       }
-      const items = await catalog(id);
+      const items = ["routine","calendar"].includes(p.kind) ? [] : await catalog(id,p);
       if (["all", "routine", "calendar"].includes(p.kind)) {
         const docs = await db
           .collection<{ _id: string; name: string }>("academicDocuments")
@@ -221,8 +225,11 @@ export function attachTutor(
         page,
         rows,
         total: found.length,
-        left: await attempts(db, uid),
+        left: spent ?? await attempts(db, uid),
       });
+    } catch(error) {
+      if (spent === undefined) throw error;
+      res.json({left:spent,error:"Search failed after using one attempt. Try a free keyword search."});
     } finally {
       active.delete(uid);
     }

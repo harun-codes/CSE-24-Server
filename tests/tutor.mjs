@@ -10,7 +10,7 @@ const m = await MongoMemoryServer.create({
   binary: { version: "7.0.14" },
   instance: { args: process.platform === "win32" ? [] : ["--nounixsocket"] },
 });
-const c = await new MongoClient(m.getUri()).connect(),
+const c = await new MongoClient(m.getUri(), { monitorCommands: true }).connect(),
   db = c.db("test");
 const u = { role: "student", status: "approved", _id: new ObjectId() };
 const app = express();
@@ -79,6 +79,34 @@ try {
   assert.equal((await post({ plan })).status, 403);
   u.role = "student";
   assert.equal((await post({ message: "hello" })).status, 400);
+  const base = url.slice(0, -6);
+  const foreign = await db.collection("notices").insertOne({
+    ...n, _id:new ObjectId(), title:"Restricted", audience:"batch:other"
+  });
+  const bookmark = id => call(base+"/bookmarks", {
+    method:"PATCH", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({kind:"notice", id:String(id),saved:true})
+  });
+  assert.equal((await bookmark(foreign.insertedId)).status,404);
+  assert.equal((await (await call(base+"/search?q=Restricted")).json()).total,0);
+  const found = await (await call(base+"/search?q=Allowed")).json();
+  assert.equal(found.rows.filter(row=>row.kind==="notice").length,1);
+  assert.ok(!JSON.stringify(found).includes("hidden text"));
+  assert.equal((await bookmark(n._id)).ok,true);
+  const saved = async () => (await (await call(base+"/bookmarks")).json()).total;
+  assert.equal(await saved(),1);
+  const changeAudience = audience => db.collection("notices").updateOne({_id:n._id},{$set:{audience}});
+  await changeAudience("batch:other");
+  assert.equal(await saved(),0);
+  await changeAudience("all");
+  const reads = [];
+  const watch = e => {if(e.commandName==="find") reads.push(e.command.find)};
+  c.on("commandStarted",watch);
+  for (const kind of ["routine","calendar"]) {
+    assert.equal((await post({plan:{...plan,kind}})).status,200);
+  }
+  c.off("commandStarted",watch);
+  assert.ok(reads.length && reads.every(x=>["academicDocuments","studyAiQuota"].includes(x)),JSON.stringify(reads));
   const quick = await (await post({ plan })).json();
   assert.equal(quick.total, 1);
   assert.equal(quick.left, 10);
@@ -89,7 +117,7 @@ try {
   );
   assert.equal(hits, 0);
   const ai = await (
-    await post({ message: "নোটিশ", previous: plan, consent: true })
+    await post({ message: "নোটিশ", previous: {...plan,privateNote:"omit"}, consent: true })
   ).json();
   assert.equal(ai.left, 9);
   assert.equal(ai.total, 1);
