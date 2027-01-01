@@ -9,7 +9,7 @@ const limit = 10;
 type Meter = { _id: string; day: string; total: number; users: Record<string,number>; times: number[] };
 
 // One small atomic document per project. No content is stored.
-async function reserve(db: Db, uid: string) {
+export async function reserve(db: Db, uid: string) {
   const col = db.collection<Meter>("studyAiQuota");
   const day = date.format(new Date());
   const now = Date.now();
@@ -41,6 +41,10 @@ async function reserve(db: Db, uid: string) {
   return { remaining:limit-used-1 };
 }
 
+export async function attempts(db:Db,uid:string) {
+  const data=await db.collection<Meter>("studyAiQuota").findOne({_id:"flashLite"});
+  return data?.day===date.format(new Date()) ? Math.max(0,limit-(data.users[uid]||0)) : limit;
+}
 export function askPdf(db: Db): RequestHandler {
   const active = new Set<string>();
   let next = 0;

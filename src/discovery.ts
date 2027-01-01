@@ -1,3 +1,5 @@
+import { attachTutor } from "./tutor.js";
+import { noticeScope } from "./notice-board.js";
 import { Router, json } from "express";
 
 import {
@@ -14,6 +16,7 @@ type Pdf = {
   title: string;
   path: string;
   location: string;
+  tags?:string[];
 };
 
 type Reading = {
@@ -41,6 +44,7 @@ type Row = {
   folderId?: string;
   semesterId?: string;
   version?: number;
+  at?:number; searchText?:string;
 };
 
 // ==========================================
@@ -175,6 +179,7 @@ export function discovery(
   async function catalog(
     q: string,
     only?: Map<string, number>,
+    student?: ObjectId,
   ) {
     const rows: Row[] = [];
 
@@ -205,6 +210,7 @@ export function discovery(
         !q ||
         searchable.includes(q)
       ) {
+        if(student) row.searchText=extra;
         rows.push(row);
       }
     }
@@ -429,7 +435,7 @@ export function discovery(
             file.location,
 
           path: file.path,
-        });
+        },student ? file.tags?.join(" ") : "");
       }
     }
 
@@ -451,6 +457,7 @@ export function discovery(
       const cursor =
         notices.find(
           {
+            ...(student ? await noticeScope(db).visible(student) : {}),
             ...(only
               ? {
                   _id: {
@@ -491,6 +498,7 @@ export function discovery(
               category: 1,
               version: 1,
               "exam.courseLabel": 1,
+              assignmentDueAt:1, publishAt:1, "exam.start":1, "exam.cancelled":1,
             },
           },
         );
@@ -498,6 +506,7 @@ export function discovery(
       for await (
         const notice of cursor
       ) {
+        if(student && notice.exam?.cancelled) continue;
         const kind =
           notice.category ===
           "Assignment"
@@ -520,6 +529,7 @@ export function discovery(
 
             version:
               notice.version,
+            ...(student ? {at:Number(kind==="assignment"?notice.assignmentDueAt:kind==="exam"?notice.exam?.start:notice.publishAt)||undefined}:{}),
 
             subtitle:
               notice.exam
@@ -539,6 +549,7 @@ export function discovery(
   // LOAD PERSONAL BOOKMARKS
   // ========================================
 
+  attachTutor(r,db,uid=>catalog("",undefined,uid));
   async function saved(
     owner: ObjectId,
   ) {
