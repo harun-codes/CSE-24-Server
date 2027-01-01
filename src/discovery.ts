@@ -616,19 +616,13 @@ r.get(
           return;
         }
 
-        const map = await saved(
-          res.locals.user._id,
-        );
-
-        const rows =
-          await catalog(
-            list ? "" : q,
-
-            list
-              ? map
-              : undefined,
-            res.locals.user._id,
-          );
+        const owner = res.locals.user._id;
+        const bookmarks = saved(owner);
+        const [map, rows] = await Promise.all([
+          bookmarks,
+          list ? bookmarks.then(m => m.size ? catalog("",m,owner) : [])
+               : catalog(q,undefined,owner),
+        ]);
 
         // ==================================
         // SORTING

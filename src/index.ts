@@ -173,7 +173,7 @@ const routes = client
 
 const unavailable: ErrorRequestHandler = (
   error,
-  req,
+  _req,
   res,
   next,
 ) => {

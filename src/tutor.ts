@@ -133,6 +133,33 @@ export function attachTutor(
   catalog: (uid: ObjectId, plan: Plan) => Promise<Item[]>,
 ) {
   const active = new Set<string>();
+  // Per-process FIFO for free lookups. Never retry a paid call automatically.
+  let running = 0;
+  const waiting = new Set<() => void>();
+  function release() {
+    running--;
+    waiting.values().next().value?.();
+  }
+  function acquire(res: import("express").Response): Promise<boolean> {
+    if (res.destroyed) return Promise.resolve(false);
+    if (running < 6) { running++; return Promise.resolve(true); }
+    if (waiting.size >= 48) return Promise.resolve(false);
+    return new Promise(resolve => {
+      const cancel = () => finish(false);
+      const start = () => finish(true);
+      const timer = setTimeout(cancel, 12000);
+      function finish(ok:boolean) {
+        if (!waiting.delete(start)) return;
+        clearTimeout(timer);
+        res.off("close",cancel);
+        if (ok) running++;
+        resolve(ok);
+      }
+      res.once("close",cancel);
+      waiting.add(start);
+    });
+  }
+  const free = new Set<string>();
   router.get("/tutor", async (_, res) => {
     const uid = String(res.locals.user._id);
     res.json({
@@ -154,9 +181,13 @@ export function attachTutor(
       (previous != null && !valid(previous))
     )
       return void res.sendStatus(400);
-    if (active.has(uid) || active.size >= 8)
+    const quick = message === undefined;
+    if (quick && !valid(plan)) return void res.sendStatus(400);
+    if (active.has(uid) || free.has(uid) || (!quick && active.size >= 8))
       return void res.json({ error: "Busy. Retry shortly." });
-    active.add(uid);
+    const group = quick ? free : active;
+    group.add(uid);
+    let held = false;
     let spent: number | undefined;
     try {
       let p: Plan;
@@ -187,7 +218,9 @@ export function attachTutor(
           });
         }
       } else {
-        if (!valid(plan)) return void res.sendStatus(400);
+        held = await acquire(res);
+        if (res.destroyed) return;
+        if (!held) return void res.json({error:"Search queue full. Please retry shortly."});
         p = {
           kind: plan.kind,
           when: plan.when,
@@ -231,7 +264,8 @@ export function attachTutor(
       if (spent === undefined) throw error;
       res.json({left:spent,error:"Search failed after using one attempt. Try a free keyword search."});
     } finally {
-      active.delete(uid);
+      group.delete(uid);
+      if (held) release();
     }
   });
 }

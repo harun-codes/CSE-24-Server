@@ -22,6 +22,7 @@ export async function run(
   const { visible } = noticeScope(db);
 
   const mails: {
+    receipt: string;
     to: string;
     lines: string[];
   }[] = [];
@@ -41,6 +42,22 @@ export async function run(
   ) {
     return mails;
   }
+
+  const prefs = db.collection("devicePrefs");
+
+  const due = {
+    email: true,
+
+    $or: [
+      {digestFor: {$ne: end}},
+      {digestUntil: {$lte: now}, digestTries: {$lt: 3}}
+    ],
+    digestDay: {
+      $ne: end,
+    },
+  };
+
+  if (!await prefs.findOne(due,{projection:{_id:1}})) return mails;
 
   // Previous 24 hours
 
@@ -73,16 +90,6 @@ export async function run(
   // ========================================
   // EMAIL PREFERENCES
   // ========================================
-
-  const prefs = db.collection("devicePrefs");
-
-  const due = {
-    email: true,
-
-    digestDay: {
-      $ne: end,
-    },
-  };
 
   for await (const p of prefs.find(due)) {
     // Check student eligibility
@@ -153,23 +160,20 @@ export async function run(
     }
 
     // ======================================
-    // PREVENT DUPLICATE DAILY EMAIL
-    // ======================================
-
+    // Keep a stable receipt across retries, even when the claim response is lost.
+    const retry = p.digestFor instanceof Date && +p.digestFor === +end;
+    const receipt = retry ? p.digestReceipt : crypto.randomUUID();
     const claim = await prefs.updateOne(
-      {
-        ...due,
-        _id: p._id,
-      },
-      {
-        $set: {
-          digestDay: end,
-        },
-      }
+      { ...due, _id:p._id },
+      { $set: {
+        digestFor:end, digestReceipt:receipt,
+        digestUntil:new Date(+now + 10 * 60000),
+        digestTries:retry ? p.digestTries + 1 : 1,
+      }}
     );
-
     if (claim.modifiedCount) {
       mails.push({
+        receipt,
         to: user.email,
         lines,
       });
@@ -221,6 +225,10 @@ export function jobs(
     // SCHEDULED PUSH NOTIFICATION
     // ======================================
 
+    if (req.query.mode === "status") {
+      res.json({version:25});
+      return;
+    }
     if (req.query.mode === "push") {
       const token = crypto.randomUUID();
       const board = db.collection("notices");
@@ -378,10 +386,25 @@ export function jobs(
     // DAILY EMAIL DIGEST
     // ======================================
 
+    // Only the trusted scheduler can acknowledge MailApp acceptance.
+    if (req.query.mode === "ack") {
+      const tokens = (req.get("X-Study-Receipts") || "").split(",");
+      if (tokens.length > 5 || tokens.some(t => !/^[a-f0-9-]{36}$/.test(t))) {
+        res.sendStatus(400);
+        return;
+      }
+      const prefs = db.collection("devicePrefs");
+      await prefs.updateMany(
+        {digestReceipt:{$in:tokens}, digestFor:{$type:"date"}},
+        [{$set:{digestDay:"$digestFor"}}]
+      );
+      res.json({ok:true});
+      return;
+    }
     const n = Number(req.query.take);
 
     if (
-      req.query.mode !== "digest" ||
+      req.query.mode !== "claim" ||
       !Number.isInteger(n) ||
       n < 1 ||
       n > 5
