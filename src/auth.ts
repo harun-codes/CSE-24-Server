@@ -5,6 +5,7 @@ import { renameMaterial } from "./renameMaterial.js";
 import { preview } from "./preview.js";
 
 import { library } from "./library.js";
+import { askPdf } from "./askPdf.js";
 import { academicRoutes } from "./academic-routes.js";
 import { studentRoutes } from "./students.js";
 import { noticeRoutes } from "./notices.js";
@@ -583,6 +584,7 @@ router.use(hub.router);
 
   router.use(studentRoutes(db, allow("signedIn"), allow("admin")));
 
+  router.post("/api/study/ask", allow(), json({limit:"1100kb"}), askPdf(db));
   router.use(library(client, allow(), allow("admin")));
 
   router.use(
