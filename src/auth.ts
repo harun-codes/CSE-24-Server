@@ -1,3 +1,4 @@
+import { device } from "./device.js";
 import { removeMaterial } from "./removeMaterial.js";
 import { materialStatus } from "./materialStatus.js";
 import { renameMaterial } from "./renameMaterial.js";
@@ -368,6 +369,8 @@ if (user.role === "student") {
   }
 }
 
+res.locals.sid = sid;
+
 res.locals.user = user;
 
 next();
@@ -434,6 +437,12 @@ router.use(hub.router);
   // ==========================================
   // Member Information
   // ==========================================
+
+  router.use(
+    "/api/device",
+    allow(),
+    device(db)
+  );
 
   router.get("/api/me", allow(), (_, res) => {
     res.json(res.locals.user);

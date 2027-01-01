@@ -1,3 +1,4 @@
+import { broadcast } from "./device.js";
 import { Router, json, type RequestHandler } from "express";
 
 import { ObjectId, type Db } from "mongodb";
@@ -782,6 +783,29 @@ if (!admin) {
           // Real-time notification refresh
 
           refreshNotifications();
+
+          if (
+            data.action === "publish" &&
+
+            change.publishAt instanceof Date &&
+
+            +change.publishAt <= Date.now()
+          ) {
+            void broadcast(
+              db,
+
+              async uid =>
+                !!await notices.findOne({
+                  ...await visible(uid),
+
+                  _id: key._id,
+                })
+            ).catch(() =>
+              console.warn(
+                "Push delivery failed"
+              )
+            );
+          }
 
           res.json({
             ok: true,

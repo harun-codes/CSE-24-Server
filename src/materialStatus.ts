@@ -1,3 +1,4 @@
+import { broadcast } from "./device.js";
 import {
   ObjectId,
   type Db,
@@ -338,6 +339,14 @@ export function materialStatus(
     // ======================================
     // Success
     // ======================================
+
+    if (publish) {
+      void broadcast(db).catch(() =>
+        console.warn(
+          "Push delivery failed"
+        )
+      );
+    }
 
     res.json({
       id,
