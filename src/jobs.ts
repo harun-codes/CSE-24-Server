@@ -222,6 +222,7 @@ export function jobs(
     // ======================================
 
     if (req.query.mode === "push") {
+      const token = crypto.randomUUID();
       const board = db.collection("notices");
 
       const { visible } = noticeScope(db);
@@ -236,6 +237,19 @@ export function jobs(
             deletedAt: null,
 
             pushPending: true,
+
+            $and: [
+              {
+                $or: [
+                  { pushUntil: null },
+                  {
+                    pushUntil: {
+                      $lte: now
+                    }
+                  }
+                ]
+              }
+            ],
 
             publishAt: {
               $lte: now,
@@ -254,7 +268,10 @@ export function jobs(
           },
           {
             $set: {
-              pushPending: false,
+              pushToken: token,
+
+              pushUntil:
+                new Date(+now + 600000),
             },
           },
           {
@@ -267,17 +284,87 @@ export function jobs(
       if (row) {
         refreshNotifications();
 
-        await broadcast(
+
+        const stats = await broadcast(
           db,
-          async (id) =>
-            !!(await board.findOne({
-              ...(await visible(id)),
+
+          async id =>
+            !!await board.findOne({
+              ...await visible(id),
 
               _id: row._id,
 
-              publishAt: row.publishAt,
-            }))
+              pushToken: token,
+
+              publishAt: row.publishAt
+            }),
+
+          {
+            id: row._id,
+
+            token,
+
+            sent: row.pushSent || []
+          }
         );
+
+        const tries =
+          (row.pushTries || 0) + 1;
+
+        const retry =
+          !!stats?.failed && tries < 4;
+
+        await board.updateOne(
+          {
+            _id: row._id,
+            pushToken: token
+          },
+          {
+            $set: {
+              pushPending: retry,
+
+              pushTries: tries,
+
+              pushUntil: retry
+                ? new Date(
+                    Date.now() + 240000
+                  )
+                : null
+            },
+
+            $unset: retry
+              ? {
+                  pushToken: 1
+                }
+              : {
+                  pushToken: 1,
+                  pushSent: 1
+                }
+          }
+        );
+
+        console.log(
+          "Scheduled push",
+
+          String(row._id),
+
+          stats,
+
+          {
+            tries,
+            retry
+          }
+        );
+
+        return void res.json({
+          more: true,
+
+          stats,
+
+          tries,
+
+          retry
+        });
       }
 
       res.json({

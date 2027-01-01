@@ -744,6 +744,14 @@ export function examRoutes(
 
         const fields = {
           pushPending: action === "publish" && !live,
+
+          pushToken: null,
+
+          pushTries: 0,
+
+          pushSent: [],
+
+          pushUntil: null,
           title,
 
           body,

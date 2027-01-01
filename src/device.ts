@@ -57,7 +57,7 @@ export function device(db: Db) {
     });
 
     res.json({
-      key: enabled ? pub : "",
+      owner: String(res.locals.user._id), key: enabled ? pub : "",
 
       email: p?.email === true,
     });
@@ -85,7 +85,8 @@ export function device(db: Db) {
     }
 
     if (
-      action === "email" &&
+      req.body?.owner && req.body.owner !== String(user)) return void res.sendStatus(409);
+    if (action === "email" &&
       typeof value === "boolean"
     ) {
       await prefs.updateOne(
@@ -113,7 +114,7 @@ export function device(db: Db) {
     }
 
     else if (
-      action === "on" &&
+      (action === "on" || action === "check") &&
       enabled
     ) {
       let url: URL;
@@ -165,10 +166,19 @@ export function device(db: Db) {
         .update(url.href)
         .digest("hex");
 
-      await devices(db).deleteMany({
-        user,
+      
+      if (action === "check") {
+        const own = await devices(db)
+          .findOne({_id,user});
 
-        sid,
+        return void res.json({
+          own: !!own
+        });
+      }
+
+      await devices(db).deleteMany({
+        user, sid,
+
 
         _id: {
           $ne: _id
@@ -215,9 +225,25 @@ export async function broadcast(
 
   visible?: (
     id: ObjectId
-  ) => Promise<boolean>
+  ) => Promise<boolean>,
+  job?: {
+    id: ObjectId,
+    token: string,
+    sent: string[]
+  }
 ) {
+  
+  const stats = {
+    accepted: 0,
+    failed: 0,
+    skipped: 0
+  };
+
   if (!pub || !priv || !subject) {
+    if (job) {
+      throw Error("Missing VAPID settings");
+    }
+
     return;
   }
 
@@ -230,6 +256,13 @@ export async function broadcast(
       sid,
       sub,
     } = device;
+
+    
+    if (job?.sent.includes(_id)) {
+      continue;
+    }
+
+    stats.skipped++;
 
     const session =
       await db.collection("sessions")
@@ -283,6 +316,9 @@ export async function broadcast(
       }
     }
 
+    
+    stats.skipped--;
+
     try {
       await webpush.sendNotification(
         sub,
@@ -303,6 +339,8 @@ export async function broadcast(
           }
         }
       );
+    
+      stats.accepted++;
     } catch (error: any) {
       if (
         [404, 410].includes(
@@ -314,11 +352,32 @@ export async function broadcast(
           sid
         });
       } else {
+        stats.failed++;
+
         console.warn(
           "Push failed",
           error.statusCode
         );
       }
+
+      continue;
+    }
+
+    if (job) {
+      await db.collection("notices")
+        .updateOne(
+          {
+            _id: job.id,
+            pushToken: job.token
+          },
+          {
+            $addToSet: {
+              pushSent: _id
+            }
+          }
+        );
     }
   }
+
+  return stats;
 }

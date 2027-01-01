@@ -549,6 +549,14 @@ if (!admin) {
 
               publishAt: new Date(start), pushPending: start > +now,
 
+              pushToken: null,
+
+              pushTries: 0,
+
+              pushSent: [],
+
+              pushUntil: null,
+
               expiresAt: end === null ? null : new Date(end),
             };
           }
