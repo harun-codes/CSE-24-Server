@@ -807,6 +807,11 @@ if (!admin) {
         // Assignment Views
         // ==========================================
 
+        // Apply the overview category before pagination, keeping audience filters.
+        if (!admin && req.query.view === "bulletins") {
+          criteria = { $and: [criteria, { category: { $ne: "Assignment" } }] };
+        }
+
         const upcoming = !admin && req.query.view === "assignments";
 
         const past = !admin && req.query.view === "past-assignments";

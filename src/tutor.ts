@@ -38,13 +38,15 @@ const norm = (v: string) =>
     .normalize("NFC")
     .toLowerCase()
     .replace(/[০-৯]/g, (c) => String("০১২৩৪৫৬৭৮৯".indexOf(c)))
-    .replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+    .replace(/[^\p{L}\p{M}\p{N}+#]/gu, "");
 export function filterRows(rows: Item[], p: Plan, now = Date.now()) {
   const day = 86400000,
     offset = 21600000;
   const start = Math.floor((now + offset) / day) * day - offset;
   const week = start - ((new Date(start + offset).getUTCDay() + 1) % 7) * day;
   const words = p.query.trim().split(/\s+/).map(norm).filter(Boolean);
+  // Empty browse plans are valid. Punctuation alone is not a browse request.
+  if (p.query.trim() && !words.some(w => /[\p{L}\p{N}]/u.test(w))) return [];
   const courses = rows
     .filter((r) => r.kind === "course")
     .map((r) => [norm(r.title), norm(r.subtitle || "")]);

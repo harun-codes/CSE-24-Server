@@ -67,6 +67,7 @@ const key = (row: Row) =>
 const norm = (value: string) =>
   value
     .normalize("NFC")
+    .replace(/[০-৯]/g, digit => String("০১২৩৪৫৬৭৮৯".indexOf(digit)))
     .toLowerCase()
     .replace(/\s+/g, "");
 
